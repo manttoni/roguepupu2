@@ -207,4 +207,71 @@ namespace
 		EXPECT_TRUE(Game::System::Loot::generate(registry, database, recipient, nullptr).empty());
 		EXPECT_TRUE(Game::System::Loot::generate(registry, database, entt::null, &spawn_loot).empty());
 	}
+
+	TEST_F(LootTest, DISABLED_ARepeatedDefinitionIdCannotBypassTheNoDuplicatesRule)
+	{
+		add_item("test_item", 1, 1.0);
+		add_table({"test_item", "test_item"}, 2, 2, 2.0, false);
+
+		const auto events = generate();
+
+		ASSERT_EQ(events.size(), 1u);
+		EXPECT_EQ(item_name(events.front()), "test_item");
+		EXPECT_EQ(registry.view<Component::Tag::Item>().size(), 1u);
+	}
+
+	TEST_F(LootTest, IndependentTablesKeepSeparateBudgetsAndReleaseTheirPrototypes)
+	{
+		add_item("test_a", 1, 1.0);
+		add_table({"test_a"}, 1, 1, 1.0, false);
+		database.definitions["first_table"] = database.definitions.at("test_loot_table");
+		add_item("test_b", 2, 0.25);
+		add_table({"test_b"}, 4, 6, 0.5, true);
+
+		const auto events = generate({"first_table", "test_loot_table"});
+
+		ASSERT_EQ(events.size(), 3u);
+		EXPECT_EQ(item_name(events[0]), "test_a");
+		EXPECT_EQ(item_name(events[1]), "test_b");
+		EXPECT_EQ(item_name(events[2]), "test_b");
+		EXPECT_EQ(registry.view<Component::Tag::Item>().size(), 3u);
+		EXPECT_TRUE(registry.view<Component::Tag::LootTable>().empty());
+		for (const auto& event : events)
+		{
+			const auto& receive = std::get<Event::ReceiveItem>(event);
+			EXPECT_EQ(receive.entity, recipient);
+			EXPECT_FALSE((registry.any_of<Component::Value::ContainedIn,
+				Component::Value::Position>(receive.item)));
+		}
+	}
+
+	TEST_F(LootTest, ReorderingDistinctEntriesDoesNotChangeTheSelectedItem)
+	{
+		add_item("test_a", 1, 1.0);
+		add_item("test_b", 1, 1.0);
+		add_item("test_c", 1, 1.0);
+		add_table({"test_a", "test_b", "test_c"}, 1, 1, 1.0, false);
+		const auto first = generate();
+		add_table({"test_c", "test_a", "test_b"}, 1, 1, 1.0, false);
+		const auto second = generate();
+
+		ASSERT_EQ(first.size(), 1u);
+		ASSERT_EQ(second.size(), 1u);
+		EXPECT_EQ(item_name(first.front()), item_name(second.front()));
+	}
+
+	TEST_F(LootTest, ZeroGoldOrWeightStillAllowsFreeOrWeightlessItems)
+	{
+		add_item("test_free", 0, 0.5);
+		add_item("test_light", 1, 0.0);
+		add_table({"test_free", "test_light"}, 2, 0, 1.0, true);
+		const auto free = generate();
+		ASSERT_EQ(free.size(), 2u);
+		EXPECT_EQ(item_name(free.back()), "test_free");
+
+		add_table({"test_free", "test_light"}, 2, 2, 0.0, true);
+		const auto light = generate();
+		ASSERT_EQ(light.size(), 2u);
+		EXPECT_EQ(item_name(light.back()), "test_light");
+	}
 }

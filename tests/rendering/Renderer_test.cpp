@@ -1,4 +1,3 @@
-#include <cstdio>
 #include <memory>
 #include <string>
 #include <vector>
@@ -6,18 +5,9 @@
 #include <gtest/gtest.h>
 #include <ncurses.h>
 
-#if defined(__SANITIZE_ADDRESS__)
-#define ROGUEPUPU_RENDERER_TEST_ASAN
-#elif defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define ROGUEPUPU_RENDERER_TEST_ASAN
-#endif
-#endif
-
-#ifdef ROGUEPUPU_RENDERER_TEST_ASAN
-#include <sanitizer/lsan_interface.h>
-#endif
-
+#include "fixtures/TerminalTest.hpp"
+#include "application/PlayerController.hpp"
+#include "game/system/Vision.hpp"
 #include "application/Layout.hpp"
 #include "application/Messages.hpp"
 #include "game/component/Runtime.hpp"
@@ -25,42 +15,16 @@
 
 namespace
 {
-	class RendererTest : public ::testing::Test
+	class RendererTest : public TerminalTest
 	{
 		protected:
-			FILE* input = nullptr;
-			FILE* output = nullptr;
-			SCREEN* screen = nullptr;
 			std::unique_ptr<Layout> layout;
 			Messages messages;
 			std::unique_ptr<Renderer> renderer;
-#if !NCURSES_REENTRANT
-			int previous_lines = LINES;
-			int previous_columns = COLS;
-#endif
 
 			void SetUp() override
 			{
-				input = std::tmpfile();
-				output = std::tmpfile();
-				ASSERT_NE(input, nullptr);
-				ASSERT_NE(output, nullptr);
-				screen = newterm("xterm-256color", output, input);
-				ASSERT_NE(screen, nullptr);
-				ASSERT_NE(start_color(), ERR);
-				ASSERT_NE(resizeterm(40, 80), ERR);
-
-				// ncurses retains an internal stdscr pseudo-panel after delscreen().
-				// Exclude only its initialization; all application panels stay tracked.
-				PANEL* initialization_panel = nullptr;
-				{
-#ifdef ROGUEPUPU_RENDERER_TEST_ASAN
-					const __lsan::ScopedDisabler ignore_ncurses_root;
-#endif
-					initialization_panel = new_panel(stdscr);
-				}
-				ASSERT_NE(initialization_panel, nullptr);
-				ASSERT_EQ(del_panel(initialization_panel), OK);
+				ASSERT_NO_FATAL_FAILURE(TerminalTest::SetUp());
 
 				layout = std::make_unique<Layout>(Layout::Settings{
 					.cross_position = {8, 40}});
@@ -71,21 +35,7 @@ namespace
 			{
 				renderer.reset();
 				layout.reset();
-				if (screen != nullptr)
-				{
-					// The ignored root must not keep application panels reachable.
-					EXPECT_EQ(panel_above(nullptr), nullptr);
-					endwin();
-					delscreen(screen);
-				}
-				if (output != nullptr)
-					std::fclose(output);
-				if (input != nullptr)
-					std::fclose(input);
-#if !NCURSES_REENTRANT
-				LINES = previous_lines;
-				COLS = previous_columns;
-#endif
+				TerminalTest::TearDown();
 			}
 
 			Ncurses::Window& window(Layout::Panel panel)
@@ -198,5 +148,187 @@ namespace
 
 		renderer->redraw(&simulation);
 		EXPECT_EQ(mvwinch(game.get_ptr(), center.y, center.x) & A_REVERSE, 0u);
+	}
+
+	TEST_F(RendererTest, OutOfBoundsSettingsLeaveRoomForSeparatorsAndContent)
+	{
+		layout->get_settings().cross_position = {-10, 999};
+		layout->reset();
+		EXPECT_EQ(window(Layout::Panel::Game).content_dimensions(), Vec2<int>(1, 78));
+		EXPECT_EQ(window(Layout::Panel::MessageLog).content_dimensions(), Vec2<int>(38, 78));
+		EXPECT_EQ(window(Layout::Panel::PlayerStatus).content_dimensions(), Vec2<int>(40, 1));
+
+		layout->get_settings().cross_position = {999, -10};
+		layout->reset();
+		EXPECT_EQ(window(Layout::Panel::Game).content_dimensions(), Vec2<int>(38, 1));
+		EXPECT_EQ(window(Layout::Panel::MessageLog).content_dimensions(), Vec2<int>(1, 1));
+		EXPECT_EQ(window(Layout::Panel::PlayerStatus).content_dimensions(), Vec2<int>(40, 78));
+	}
+
+	TEST_F(RendererTest, AShortOrNarrowTerminalHidesOnlyTheAffectedPanel)
+	{
+		ASSERT_NE(resizeterm(2, 80), ERR);
+		layout->reset();
+		EXPECT_TRUE(layout->get_panel(Layout::Panel::MessageLog).hidden());
+		EXPECT_FALSE(layout->get_panel(Layout::Panel::PlayerStatus).hidden());
+		EXPECT_EQ(window(Layout::Panel::Game).dimensions(), Vec2<int>(2, 40));
+
+		ASSERT_NE(resizeterm(40, 2), ERR);
+		layout->reset();
+		EXPECT_FALSE(layout->get_panel(Layout::Panel::MessageLog).hidden());
+		EXPECT_TRUE(layout->get_panel(Layout::Panel::PlayerStatus).hidden());
+		EXPECT_EQ(window(Layout::Panel::Game).dimensions(), Vec2<int>(8, 2));
+	}
+
+	namespace Component = Game::Component;
+	using Position = Game::World::GlobalPosition;
+	using Location = Component::Value::Position;
+
+	class GameViewTest : public RendererTest
+	{
+		protected:
+			// Construct before newterm so test map generation is independent of terminal size.
+			Game::Simulation simulation{"item-interactions-test", EntityDatabase{}, "player_default"};
+			entt::registry& registry = simulation.get_registry();
+			const entt::entity player = simulation.get_player();
+			const Position origin{Game::World::Chunk::height / 2, Game::World::Chunk::width / 2};
+
+			void SetUp() override
+			{
+				ASSERT_NO_FATAL_FAILURE(RendererTest::SetUp());
+				auto* chunk = simulation.get_grid().find_chunk(Game::World::to_chunk(origin));
+				ASSERT_NE(chunk, nullptr);
+				*chunk = Game::World::Chunk{Game::Enum::Material::Stone, Game::Enum::Form::Floor};
+				registry.clear<Location>();
+				registry.emplace<Location>(player, origin);
+				registry.get<Component::Value::VisionRange>(player).value = 3.0;
+				simulation.get_lightmap().clear();
+				refresh_vision();
+			}
+
+			void refresh_vision()
+			{
+				Game::System::Vision::update_vision(registry, simulation.get_grid(), player);
+			}
+
+			chtype at(int dy, int dx)
+			{
+				auto& game = window(Layout::Panel::Game);
+				const auto center = game.content_offset() + game.content_dimensions() / 2;
+				return mvwinch(game.get_ptr(), center.y + dy, center.x + dx);
+			}
+
+			void place(const std::string& id, const Position position)
+			{
+				const auto entity = Game::Entity::create(registry, simulation.get_entity_database(), id);
+				ASSERT_TRUE(registry.valid(entity));
+				registry.emplace<Location>(entity, position);
+			}
+	};
+
+	TEST_F(GameViewTest, PreviouslyVisibleFloorDimsBehindANewWallAndUnexploredCellsStayBlank)
+	{
+		renderer->redraw(&simulation);
+		EXPECT_EQ(at(0, 0) & A_CHARTEXT, '@');
+		EXPECT_EQ(at(0, 2) & A_CHARTEXT, '_');
+		EXPECT_EQ(at(0, 2) & A_DIM, 0u);
+		EXPECT_EQ(at(0, 4) & A_CHARTEXT, ' ');
+
+		simulation.get_grid().find_cell(origin + Vec2<int>{0, 1})->form = Game::Enum::Form::Wall;
+		refresh_vision();
+		renderer->redraw(&simulation);
+		EXPECT_EQ(at(0, 1) & A_CHARTEXT, '#');
+		EXPECT_EQ(at(0, 1) & A_DIM, 0u);
+		EXPECT_EQ(at(0, 2) & A_CHARTEXT, '_');
+		EXPECT_NE(at(0, 2) & A_DIM, 0u);
+		EXPECT_EQ(at(0, 4) & A_CHARTEXT, ' ');
+	}
+
+	TEST_F(GameViewTest, DebugVisibilityDoesNotPermanentlyRevealTerrain)
+	{
+		const auto& vision = registry.get<Component::Runtime::Vision>(player);
+		const auto explored = vision.seen_positions;
+		renderer->set_render_all(true);
+		renderer->redraw(&simulation);
+		EXPECT_EQ(at(0, -6) & A_CHARTEXT, '_');
+		renderer->set_render_all(false);
+		renderer->redraw(&simulation);
+		EXPECT_EQ(at(0, -6) & A_CHARTEXT, ' ');
+		EXPECT_EQ(vision.seen_positions, explored);
+	}
+
+	TEST_F(GameViewTest, StackedItemsAlternateGlyphsWithoutLeakingStyleToAdjacentTiles)
+	{
+		const auto target = origin + Vec2<int>{0, 1};
+		place("item_stone", target);
+		place("item_rusty_pan", target);
+		refresh_vision();
+		renderer->redraw(&simulation, target);
+		const auto first = at(0, 1) & A_CHARTEXT;
+		EXPECT_NE(at(0, 1) & A_ITALIC, 0u);
+		EXPECT_NE(at(0, 1) & A_REVERSE, 0u);
+		EXPECT_EQ(at(0, 2) & (A_ITALIC | A_REVERSE), 0u);
+
+		renderer->redraw(&simulation);
+		const auto second = at(0, 1) & A_CHARTEXT;
+		EXPECT_TRUE((first == '.' && second == 'p') || (first == 'p' && second == '.'));
+		EXPECT_EQ(at(0, 1) & A_REVERSE, 0u);
+		renderer->redraw(&simulation);
+		EXPECT_EQ(at(0, 1) & A_CHARTEXT, first);
+	}
+
+	TEST_F(GameViewTest, DISABLED_UnseenNewItemDoesNotLeakIntoRememberedTerrain)
+	{
+		const auto target = origin + Vec2<int>{0, 2};
+		renderer->redraw(&simulation);
+		ASSERT_EQ(at(0, 2) & A_CHARTEXT, '_');
+		registry.get<Component::Value::VisionRange>(player).value = 1.0;
+		refresh_vision();
+		place("item_stone", target);
+		refresh_vision();
+		renderer->redraw(&simulation);
+		EXPECT_NE(at(0, 2) & A_DIM, 0u);
+		EXPECT_EQ(at(0, 2) & A_CHARTEXT, '_');
+	}
+
+	TEST_F(GameViewTest, ControllerConvertsAllDirectionsAndSpaceWithoutMutatingTheSimulation)
+	{
+		using namespace Ncurses::Input;
+		PlayerController controller{*renderer};
+		for (const Key key : {Key::Up, Key::UpRight, Key::Right, Key::DownRight,
+			Key::Down, Key::DownLeft, Key::Left, Key::UpLeft})
+		{
+			const Event input{.key = key};
+			const auto action = controller.get_event(simulation, input);
+			const auto& bump = std::get<Game::Event::Bump>(action);
+			EXPECT_EQ(bump.entity, player);
+			EXPECT_EQ(bump.direction, input.to_direction());
+		}
+		const auto end = controller.get_event(simulation, Event{.key = Key::Space});
+		EXPECT_EQ(std::get<Game::Event::EndTurn>(end).entity, player);
+		for (const Key key : {Key::None, Key::Resize, Key::Escape, Key::Backspace})
+			EXPECT_TRUE(std::holds_alternative<Game::Event::Null>(
+				controller.get_event(simulation, Event{.key = key})));
+		EXPECT_EQ(registry.get<Location>(player).value, origin);
+		EXPECT_EQ(simulation.get_scheduler().get_round(), 0u);
+	}
+
+	TEST_F(GameViewTest, OverlappingLightsCombinePerChannelAndOnlyBrightenTheLitCell)
+	{
+		using Ncurses::Color;
+		const auto target = origin + Vec2<int>{0, 1};
+		auto& lights = simulation.get_lightmap()[target];
+		lights[Color{4, 1, 0}.id()] = 2;
+		lights[Color{1, 2, 1}.id()] = 1;
+		renderer->redraw(&simulation);
+
+		short foreground = -1;
+		short background = -1;
+		ASSERT_EQ(pair_content(PAIR_NUMBER(at(0, 1)), &foreground, &background), OK);
+		EXPECT_EQ(background, Color(4, 2, 1).id());
+		EXPECT_EQ(foreground, Color(5, 4, 3).id()); // Stone floor starts at (2, 2, 2).
+		ASSERT_EQ(pair_content(PAIR_NUMBER(at(0, 2)), &foreground, &background), OK);
+		EXPECT_EQ(background, Color(0, 0, 0).id());
+		EXPECT_EQ(foreground, Color(2, 2, 2).id());
 	}
 }

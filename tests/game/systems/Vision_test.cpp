@@ -471,5 +471,44 @@ namespace
 		EXPECT_EQ(cache().visible_entities, first_entities);
 		EXPECT_EQ(cache().seen_positions, first_seen);
 	}
-}
 
+	// Independent geometric check. Clip a ray segment against the closed
+	// square occupied by a wall. Even touching a corner obstructs sight.
+	bool intersects_cell(Vec2<int> ray, Vec2<int> wall)
+	{
+		double first = 0.0;
+		double last = 1.0;
+		const auto clip = [&](int direction, int coordinate)
+		{
+			if (direction == 0)
+				return coordinate == 0;
+			const auto a = (coordinate - 0.5) / direction;
+			const auto b = (coordinate + 0.5) / direction;
+			first = std::max(first, std::min(a, b));
+			last = std::min(last, std::max(a, b));
+			return first <= last;
+		};
+		return clip(ray.y, wall.y) && clip(ray.x, wall.x);
+	}
+
+	TEST_F(VisionTest, EverySingleWallAndTargetInANineByNineAreaMatchesSegmentClipping)
+	{
+		std::vector<Vec2<int>> offsets;
+		for (int y = -4; y <= 4; ++y)
+		for (int x = -4; x <= 4; ++x)
+			offsets.emplace_back(y, x);
+
+		for (const auto& wall : offsets)
+		{
+			SCOPED_TRACE("Wall offset " + wall.to_string());
+			set_form(center + wall, Form::Wall);
+			for (const auto& target : offsets)
+			{
+				const bool endpoint = wall == Vec2<int>{} || wall == target;
+				const bool visible = endpoint || !intersects_cell(target, wall);
+				expect_los(center, center + target, visible);
+			}
+			set_form(center + wall, Form::Floor);
+		}
+	}
+}
