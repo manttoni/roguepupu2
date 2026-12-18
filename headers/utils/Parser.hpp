@@ -31,21 +31,23 @@ namespace Parser
 			else if (data.is_string())
 			{
 				const auto str = data.get<std::string>();
-				const auto pos = str.find('-');
-				if (pos == std::string::npos)
-					throw std::runtime_error("Invalid range: " + str);
+				const char* end = str.data() + str.size();
 
 				T min{}, max{};
-				auto [p1, ec1] = std::from_chars(str.data(), str.data() + pos, min);
-				auto [p2, ec2] = std::from_chars(str.data() + pos + 1, str.data() + str.size(), max);
+				const auto [separator, min_error] = std::from_chars(str.data(), end, min);
+				if (min_error != std::errc{} || separator == end || *separator != '-')
+					throw std::runtime_error("Invalid range: " + str);
 
-				if (ec1 != std::errc{} || ec2 != std::errc{} || min > max)
+				const auto [parsed_end, max_error] = std::from_chars(separator + 1, end, max);
+				if (max_error != std::errc{} || parsed_end != end || min > max)
 					throw std::runtime_error("Invalid range: " + str);
 
 				return { min, max };
 			}
 			else if (data.is_array())
 			{
+				if (data.size() != 2 || !data[0].is_number() || !data[1].is_number())
+					throw std::runtime_error("Invalid range: " + data.dump(4));
 				const T min = data[0].get<T>();
 				const T max = data[1].get<T>();
 				if (min > max)

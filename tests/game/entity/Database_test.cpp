@@ -170,17 +170,21 @@ namespace
 		EXPECT_FALSE(Entity::valid_definition({{"Tags", Json::array({"Item", 5})}}));
 	}
 
-	TEST(EntityData, DISABLED_UnknownTagCannotSilentlyDisableAValidTagThatFollowsIt)
+	TEST(EntityData, UnknownTagCannotSilentlyDisableAValidTagThatFollowsIt)
 	{
 		const Json data{{"Tags", Json::array({"Typo", "Door"})}};
-		if (!Entity::valid_definition(data))
-			return;
+		const Json known{{"Tags", Json::array({"Door"})}};
+		EXPECT_FALSE(Entity::valid_definition(data));
+		EXPECT_TRUE(Entity::valid_definition(known));
 		entt::registry registry;
-		const auto entity = Entity::create(registry, Entity::Definition{"door", data});
-		EXPECT_TRUE(entity == entt::null || registry.all_of<Tag::Door>(entity));
+		EXPECT_TRUE(Entity::create(registry, Entity::Definition{"door", data}) == entt::null);
+		EXPECT_EQ(registry.storage<entt::entity>().free_list(), 0u);
+		const auto door = Entity::create(registry, Entity::Definition{"door", known});
+		ASSERT_TRUE(registry.valid(door));
+		EXPECT_TRUE(registry.all_of<Tag::Door>(door));
 	}
 
-	TEST(EntityData, DISABLED_ConversionFailureDoesNotLeaveAPartiallyConstructedEntity)
+	TEST(EntityData, ConversionFailureDoesNotLeaveAPartiallyConstructedEntity)
 	{
 		entt::registry registry;
 		EntityDatabase database;
@@ -188,6 +192,7 @@ namespace
 		EXPECT_THROW(Entity::create(registry, database, "item_stone"), std::invalid_argument);
 		EXPECT_TRUE(registry.view<Value::Name>().empty());
 		EXPECT_TRUE(registry.view<Value::Color>().empty());
+		EXPECT_EQ(registry.storage<entt::entity>().free_list(), 0u);
 	}
 
 	TEST(EntityData, RuntimeValidationDetectsLostDependenciesAndRecovers)

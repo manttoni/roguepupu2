@@ -28,6 +28,8 @@ namespace JsonUtils
 					return false;
 			}
 		}
+		else
+			return false;
 		return true;
 	}
 	bool contains_any(const Json& super, const Json& sub)
@@ -64,10 +66,10 @@ namespace JsonUtils
 	{
 		if (j.is_string())
 			return j.get<std::string>();
-		if (j.is_number_integer())
-			return std::to_string(j.get<long long>());
 		if (j.is_number_unsigned())
-			return std::to_string(j.get<unsigned long long>());
+			return std::to_string(j.get<Json::number_unsigned_t>());
+		if (j.is_number_integer())
+			return std::to_string(j.get<Json::number_integer_t>());
 		if (j.is_number_float())
 			return std::to_string(j.get<double>());
 		if (j.is_boolean())

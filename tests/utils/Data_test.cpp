@@ -71,7 +71,7 @@ namespace
 		EXPECT_FALSE(JsonUtils::contains_all(source, {{"unknown", 1}}));
 	}
 
-	TEST(JsonMatching, DISABLED_DistinctPrimitiveValuesCannotMatchAll)
+	TEST(JsonMatching, DistinctPrimitiveValuesCannotMatchAll)
 	{
 		const Json source{{"entity", {{"Name", "Tree"}, {"Weight", 5}}}};
 		EXPECT_FALSE(JsonUtils::contains_all(source, {{"entity", {{"Name", "Stone"}}}}));
@@ -87,7 +87,7 @@ namespace
 		EXPECT_THROW(JsonUtils::to_string(Json::array()), std::runtime_error);
 	}
 
-	TEST(JsonText, DISABLED_UnsignedValuesAboveTheSignedMaximumStayPositive)
+	TEST(JsonText, UnsignedValuesAboveTheSignedMaximumStayPositive)
 	{
 		const auto number = std::numeric_limits<Json::number_unsigned_t>::max();
 		EXPECT_EQ(JsonUtils::to_string(number), std::to_string(number));
@@ -97,6 +97,8 @@ namespace
 	{
 		EXPECT_EQ(Parser::parse_range<int>(7), Range<int>(7, 7));
 		EXPECT_EQ(Parser::parse_range<int>("2-19"), Range<int>(2, 19));
+		EXPECT_EQ(Parser::parse_range<int>("-5--1"), Range<int>(-5, -1));
+		EXPECT_EQ(Parser::parse_range<double>("1e-2-2e-2"), Range<double>(0.01, 0.02));
 		EXPECT_EQ(Parser::parse_range<double>(Json::array({-1.5, 2.0})), Range<double>(-1.5, 2.0));
 		EXPECT_EQ(Parser::parse_range<int>({{"range", "1-4"}}), Range<int>(1, 4));
 	}
@@ -104,20 +106,36 @@ namespace
 	TEST(RangeParsing, RejectsInvertedOrMissingBounds)
 	{
 		for (const auto& data : {Json("3-2"), Json("1-"), Json("-"), Json("5"),
-			Json("abc-def"), Json::array({5, 3}), Json::object()})
+			Json("abc-def"), Json::array({5, 3}), Json::array(), Json::array({1}),
+			Json::array({1, 2, 3}), Json::array({"1", 2}), Json::object()})
 			EXPECT_THROW(Parser::parse_range<int>(data), std::runtime_error) << data;
 	}
 
-	TEST(RangeParsing, DISABLED_DoesNotSilentlyIgnoreJunkAfterEitherBound)
+	TEST(RangeParsing, DoesNotSilentlyIgnoreJunkAfterEitherBound)
 	{
 		EXPECT_THROW(Parser::parse_range<int>("1x-5"), std::runtime_error);
 		EXPECT_THROW(Parser::parse_range<int>("1-5x"), std::runtime_error);
 	}
 
-	TEST(NumericBounds, DISABLED_JsonClampingPreservesNumericTypeAndShape)
+	TEST(NumericBounds, JsonClampingPreservesNumericTypeAndShape)
 	{
-		EXPECT_EQ(Math::clamp<Json>(12, 0, 10), Json(10));
-		EXPECT_EQ(Math::clamp<Json>(-1.0, 0.25, 1.5), Json(0.25));
+		const auto integer = Math::clamp<Json>(12, 0, 10);
+		EXPECT_EQ(integer, Json(10));
+		EXPECT_EQ(integer.type(), Json::value_t::number_integer);
+		const auto decimal = Math::clamp<Json>(-1.0, 0.25, 1.5);
+		EXPECT_EQ(decimal, Json(0.25));
+		EXPECT_TRUE(decimal.is_number_float());
+		const auto maximum = std::numeric_limits<Json::number_unsigned_t>::max();
+		const auto positive = Math::clamp<Json>(maximum, -1, maximum - 1);
+		EXPECT_EQ(positive, Json(maximum - 1));
+		EXPECT_TRUE(positive.is_number_unsigned());
+		EXPECT_EQ(Math::clamp<Json>(5u, -10, 12), Json(5u));
+		EXPECT_EQ(Math::clamp<Json>(5u, -10, -1), Json(0u));
+		const auto signed_max = std::numeric_limits<Json::number_integer_t>::max();
+		EXPECT_EQ(Math::clamp<Json>(signed_max, 0, 12), Json(12));
+		EXPECT_EQ(Math::clamp<Json>(signed_max, -1, maximum), Json(signed_max));
+		EXPECT_EQ(Math::clamp<Json>(signed_max, 0, 1e30), Json(signed_max));
+		EXPECT_EQ(Math::clamp<Json>(-2, -1.5, 2.5), Json(-1));
 	}
 
 	TEST(VectorInput, RequiresExactlyTwoWholeCoordinatesForIntegralVectors)

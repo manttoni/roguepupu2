@@ -106,12 +106,15 @@ namespace
 		EXPECT_NE(std::find(direct.begin(), direct.end(), "GoldValue"), direct.end());
 	}
 
-	TEST(EditorDependencies, DISABLED_EntityHelperDoesNotReportIndirectRequirementsAsDirect)
+	TEST(EditorDependencies, EntityHelperDoesNotReportIndirectRequirementsAsDirect)
 	{
 		const Definition data{"test", {{"Tags", Json::array({"Equipment"})}}};
 		// Equipment directly requires Item. Only Item directly requires WorldObject.
 		EXPECT_TRUE(Game::Entity::requires_component(data, "Item"));
 		EXPECT_FALSE(Game::Entity::requires_component(data, "WorldObject"));
+		EXPECT_FALSE(Game::Entity::requires_component(data, "GoldValue"));
+		const Definition item{"test", {{"Tags", Json::array({"Item"})}}};
+		EXPECT_TRUE(Game::Entity::requires_component(item, "GoldValue"));
 	}
 
 	TEST(EditorDependencies, RecognizesEnumAndDefinitionListsWithoutTreatingNamesAsIds)
