@@ -12,6 +12,12 @@ namespace
 	using State = UI::Selection::State;
 	using Ncurses::Input::Key;
 
+	TEST(ButtonInput, InvalidRoleReturnsError)
+	{
+		Button button{.label = "Invalid", .role = static_cast<Role>(-1)};
+		EXPECT_EQ(handle_input(button, {Key::Enter}), State::Error);
+	}
+
 	TEST(TextInput, EditsPrintableCharactersUpToCapacityAndBackspacesToEmpty)
 	{
 		std::string text;

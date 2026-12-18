@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <array>
 #include <string>
-#include <regex>
 #include <ncurses.h>
 #include <nlohmann/json_fwd.hpp>
 
@@ -41,51 +40,8 @@ namespace Ncurses
 		{
 			return "{" + std::to_string(r) + "," + std::to_string(g) + "," + std::to_string(b) + "}";
 		}
-		static inline bool is_markup(const std::string& str, const size_t idx)
-		{
-			if (str[idx] != '{')
-				return false;
-
-			const auto close = str.find('}', idx);
-			if (close == std::string::npos)
-				return false;
-
-			const auto markup = str.substr(idx, close - idx + 1);
-			if (markup == "{reset}")
-				return true;
-			std::regex regex(R"(\{(\d+),(\d+),(\d+)\})");
-			std::smatch match;
-			if (!std::regex_match(markup, match, regex))
-				return false;
-
-
-			const int r = std::stoi(match[1].str());
-			const int g = std::stoi(match[2].str());
-			const int b = std::stoi(match[3].str());
-
-			if (r < 0 || r > 1000 ||
-				g < 0 || g > 1000 ||
-				b < 0 || b > 1000)
-				return false;
-			return true;
-
-		}
-		static inline Color from_markup(const std::string& str, const size_t idx)
-		{
-			const auto close = str.find('}', idx);
-
-			const auto markup = str.substr(idx, close - idx + 1);
-			std::regex regex(R"(\{(\d+),(\d+),(\d+)\})");
-			std::smatch match;
-			if (!std::regex_match(markup, match, regex))
-				throw std::runtime_error("Invalid color markup: " + markup);
-
-			const int r = std::stoi(match[1].str());
-			const int g = std::stoi(match[2].str());
-			const int b = std::stoi(match[3].str());
-
-			return Color(r, g, b);
-		}
+		static bool is_markup(const std::string& str, size_t idx);
+		static Color from_markup(const std::string& str, size_t idx);
 
 		static inline void init()
 		{
