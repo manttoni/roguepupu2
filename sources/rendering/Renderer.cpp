@@ -172,14 +172,9 @@ void Renderer::render_game(
 	const auto
 		top_left =
 		player_position - viewport_size / 2;
-	const auto&
-		visible_positions =
-		registry.get<Game::Component::Runtime::Vision>(player)
-		.visible_positions;
-	const auto&
-		seen_positions =
-		registry.get<Game::Component::Runtime::Vision>(player)
-		.seen_positions;
+	const auto& vision =
+		registry.get<Game::Component::Runtime::Vision>(player);
+	const auto& visible_positions = vision.visible_positions;
 
 	for (int y = 0; y < viewport_size.y; ++y)
 	{
@@ -193,13 +188,20 @@ void Renderer::render_game(
 					visible_positions.end(),
 					position) != visible_positions.end();
 
-			if (!visible && !seen_positions.contains(position))
-				continue;
-
-			auto pixel = get_pixel(simulation, position);
-
-			if (!visible)
-				pixel.attribute |= Ncurses::Attribute{A_DIM};
+			Ncurses::Pixel pixel;
+			if (visible)
+				pixel = get_pixel(simulation, position);
+			else
+			{
+				const auto remembered = vision.remembered_cells.find(position);
+				if (remembered == vision.remembered_cells.end() ||
+					!vision.seen_positions.contains(position))
+					continue;
+				// Remember terrain, not the live occupants or lighting.
+				pixel.glyph = get_cell_glyph(remembered->second);
+				pixel.fgcolor = get_cell_color(remembered->second);
+				pixel.attribute = Ncurses::Attribute{A_DIM};
+			}
 
 			if (cursor && position == *cursor)
 				pixel.attribute |= Ncurses::Attribute{A_REVERSE};

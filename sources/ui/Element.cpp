@@ -96,7 +96,6 @@ namespace UI::Element
 	Selection::State handle_input(Button& element, const Ncurses::Input::Event& event)
 	{
 		using Key = Ncurses::Input::Key;
-		using Role = Role;
 
 		if (event.key != Key::Enter)
 			return Selection::State::Ignored;
@@ -109,6 +108,7 @@ namespace UI::Element
 			case Role::Cancel:
 				return Selection::State::Cancelled;
 		}
+		return Selection::State::Error;
 	}
 	Selection::State handle_input(Checkbox& element, const Ncurses::Input::Event& event)
 	{

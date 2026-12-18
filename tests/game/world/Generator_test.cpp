@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -10,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include "fixtures/TempDirectoryTest.hpp"
 #include "game/world/Generator.hpp"
 #include "utils/Random.hpp"
 
@@ -55,35 +55,9 @@ namespace
 			});
 	}
 
-	class GeneratorTest : public ::testing::Test
+	class GeneratorTest : public TempDirectoryTest
 	{
 		protected:
-			std::filesystem::path directory;
-
-			void SetUp() override
-			{
-				const auto root = std::filesystem::temp_directory_path();
-				const auto stamp = std::chrono::steady_clock::now()
-					.time_since_epoch().count();
-				for (int suffix = 0; ; ++suffix)
-				{
-					auto candidate = root / ("roguepupu2-generator-test-"
-						+ std::to_string(stamp) + "-" + std::to_string(suffix));
-					if (std::filesystem::create_directory(candidate))
-					{
-						directory = std::move(candidate);
-						break;
-					}
-				}
-			}
-
-			void TearDown() override
-			{
-				std::error_code error;
-				if (!directory.empty())
-					std::filesystem::remove_all(directory, error);
-			}
-
 			std::filesystem::path write_config(std::string_view text) const
 			{
 				const auto path = directory / "generator.json";
@@ -217,5 +191,79 @@ namespace
 			{
 				return World::to_chunk(position) == chunk;
 			}));
+	}
+
+	TEST_F(GeneratorTest, NestedLayersInheritTerrainAndAppendRequestsAcrossChunks)
+	{
+		const auto path = write_config(R"({
+			"bases": ["floor", "forest"],
+			"layers": {
+				"floor": {"terrain": {"material": "Stone", "form": "Floor"}},
+				"forest": {"noise": {"regions": [{"id": "soil", "range": [-1, 2]}]}},
+				"soil": {
+					"terrain": {"material": "Soil"},
+					"entities": [{"id": "tree"}]
+				}
+			}
+		})");
+		World::Generator generator{"layers", path};
+		const World::ChunkPosition first{1, -3};
+		const World::ChunkPosition second{-1, 2};
+		const auto chunk = generator.generate_chunk(first);
+		const auto count = chunk.get_cells().size();
+		for (const auto& cell : chunk.get_cells())
+		{
+			ASSERT_EQ(cell.material, Material::Soil);
+			ASSERT_EQ(cell.form, Form::Floor);
+		}
+		generator.generate_chunk(second);
+		const auto& requests = generator.get_spawn_requests();
+		ASSERT_EQ(requests.size(), 2 * count);
+		for (std::size_t i = 0; i < requests.size(); ++i)
+		{
+			ASSERT_EQ(requests[i].id, "tree");
+			ASSERT_EQ(World::to_chunk(requests[i].position), i < count ? first : second);
+		}
+	}
+
+	TEST_F(GeneratorTest, IncompleteTerrainIsRejectedInsteadOfReturningAPartialChunk)
+	{
+		const auto path = write_config(R"({
+			"bases": ["floor"],
+			"layers": {"floor": {"terrain": {"form": "Floor"}}}
+		})");
+		World::Generator generator{"incomplete", path};
+		EXPECT_THROW(generator.generate_chunk({0, 0}), std::runtime_error);
+	}
+
+	TEST_F(GeneratorTest, UnknownTerrainNamesAreRejected)
+	{
+		const auto path = write_config(R"({
+			"bases": ["bad"],
+			"layers": {"bad": {"terrain": {"material": "Stone", "form": "Wlal"}}}
+		})");
+		World::Generator generator{"bad-form", path};
+		EXPECT_THROW(generator.generate_chunk({0, 0}), std::invalid_argument);
+	}
+
+	TEST(GeneratedWorld, DefaultTerrainAndRequestsReplayAfterVisitingAnUnrelatedChunk)
+	{
+		const World::ChunkPosition target{-2, 1};
+		World::Generator original{"terrain-replay"};
+		const auto expected = original.generate_chunk(target);
+		World::Generator replay{"terrain-replay"};
+		replay.generate_chunk({0, -3});
+		replay.get_spawn_requests().clear();
+		const auto actual = replay.generate_chunk(target);
+		EXPECT_TRUE(same_requests(original.get_spawn_requests(), replay.get_spawn_requests()));
+		for (std::size_t i = 0; i < expected.get_cells().size(); ++i)
+		{
+			const auto& before = expected.get_cells()[i];
+			const auto& after = actual.get_cells()[i];
+			ASSERT_EQ(before.form, after.form) << i;
+			ASSERT_EQ(before.material, after.material) << i;
+			ASSERT_NE(after.form, Form::None);
+			ASSERT_NE(after.material, Material::None);
+		}
 	}
 }

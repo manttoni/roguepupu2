@@ -81,12 +81,15 @@ namespace Game::System
 
 		const auto* actor_inventory =
 			registry.try_get<List::Inventory>(event.entity);
-		if (!actor_inventory)
+		if (!actor_inventory || actor_inventory->contains(event.item) ||
+			event.entity == event.item || !registry.valid(event.item) ||
+			!registry.all_of<Tag::Item>(event.item) ||
+			registry.all_of<Value::Position>(event.item))
 			return Event::Node{.outcome = Event::Outcome::Rejected};
 
 		const auto* container =
 			registry.try_get<Component::Value::ContainedIn>(event.item);
-		if (!container)
+		if (!container || container->value == event.entity)
 			return Event::Node{.outcome = Event::Outcome::Rejected};
 
 		const auto* container_inventory =
@@ -219,7 +222,11 @@ namespace Game::System
 		auto& registry = simulation.get_registry();
 
 		auto* inventory = registry.try_get<List::Inventory>(event.entity);
-		if (!inventory || inventory->contains(event.item))
+		// Pickup and transfer remove the previous location or owner first.
+		if (!inventory || inventory->contains(event.item) ||
+			event.entity == event.item || !registry.valid(event.item) ||
+			!registry.all_of<Tag::Item>(event.item) ||
+			registry.any_of<Value::Position, Value::ContainedIn>(event.item))
 			return Event::Node{.outcome = Event::Outcome::Rejected};
 
 		inventory->values.push_back(event.item);
@@ -237,7 +244,10 @@ namespace Game::System
 		auto& registry = simulation.get_registry();
 
 		auto* inventory = registry.try_get<List::Inventory>(event.entity);
-		if (!inventory || inventory->contains(event.item))
+		if (!inventory || inventory->contains(event.item) ||
+			event.entity == event.item || !registry.valid(event.item) ||
+			!registry.all_of<Tag::Item>(event.item) ||
+			registry.all_of<Value::ContainedIn>(event.item))
 			return Event::Node{.outcome = Event::Outcome::Rejected};
 
 		auto* item_position =
@@ -284,7 +294,12 @@ namespace Game::System
 	{
 		auto& registry = simulation.get_registry();
 
-		Lighting::update(simulation, event.entity, Lighting::Operation::Remove);
+		const auto* opaque =
+			registry.try_get<Value::CollisionVision>(event.entity);
+		if (opaque && opaque->value && registry.all_of<Value::Position>(event.entity))
+			simulation.invalidate_lightmap();
+		else if (!simulation.needs_lightmap_rebuild())
+			Lighting::update(simulation, event.entity, Lighting::Operation::Remove);
 		registry.remove<Value::Position>(event.entity);
 
 		return Event::Node::accepted();
@@ -349,7 +364,7 @@ namespace Game::System
 			}
 		}
 		if (chunks_loaded > 0)
-			System::Lighting::reset(simulation);
+			simulation.invalidate_lightmap();
 
 		return Event::Node::accepted(events);
 	}
@@ -365,7 +380,12 @@ namespace Game::System
 				" has position " << event.position;
 
 		registry.emplace<Value::Position>(event.entity, event.position);
-		Lighting::update(simulation, event.entity, Lighting::Operation::Add);
+		const auto* opaque =
+			registry.try_get<Value::CollisionVision>(event.entity);
+		if (opaque && opaque->value)
+			simulation.invalidate_lightmap();
+		else if (!simulation.needs_lightmap_rebuild())
+			Lighting::update(simulation, event.entity, Lighting::Operation::Add);
 
 		if (event.entity != simulation.get_player())
 			return Event::Node::accepted();

@@ -56,12 +56,27 @@ namespace Game
 
 	Event::Node Simulation::simulate(Event::Any initial_event)
 	{
+		// Spawn can process an EnterPosition event immediately. Defer rebuilding
+		// through that nested call so a batch of generated trees rebuilds once.
+		const struct EventScope
+		{
+			bool& active;
+			bool was_active = std::exchange(active, true);
+			~EventScope() { active = was_active; }
+		} scope{simulating_event};
+
 		Event::Node root;
 		root.event = std::move(initial_event);
 		root.outcome = std::nullopt;
 		root.consequences = {};
 
 		simulate_node(root);
+
+		if (!scope.was_active && needs_lightmap_rebuild())
+		{
+			System::Lighting::reset(*this);
+			lightmap_dirty = false;
+		}
 
 		return root;
 	}

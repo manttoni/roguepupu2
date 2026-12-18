@@ -45,10 +45,10 @@ namespace
 	TEST_F(DropTest, RejectsItemOwnedByAnotherEntityWithoutTakingIt)
 	{
 		const auto other_owner = registry().create();
-		const auto item = make_carried_item();
-		registry().get<Inventory>(actor).values.clear();
-		registry().emplace<Inventory>(
-			other_owner, std::vector<entt::entity>{item});
+		const auto item = create_entity("item_stone");
+		registry().emplace<Inventory>(other_owner);
+		ASSERT_EQ(simulation->simulate(Event::ReceiveItem{other_owner, item}).outcome,
+			Event::Outcome::Accepted);
 
 		const auto result = simulation->simulate(Event::Drop{
 			.entity = actor,
@@ -56,7 +56,9 @@ namespace
 			});
 
 		expect_rejected(result);
-		EXPECT_TRUE(registry().valid(item));
+		ASSERT_TRUE(registry().valid(item));
+		ASSERT_TRUE(registry().all_of<Owner>(item));
+		EXPECT_EQ(registry().get<Owner>(item).value, other_owner);
 		EXPECT_FALSE(registry().all_of<Value::Position>(item));
 		EXPECT_TRUE(inventory().empty());
 		EXPECT_EQ(registry().get<Inventory>(other_owner).values,

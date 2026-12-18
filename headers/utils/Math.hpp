@@ -1,6 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <type_traits>
+#include <utility>
 #include "Vec2.hpp"
 #include "nlohmann/json.hpp"
 #include "Range.hpp"
@@ -13,14 +18,48 @@ namespace Math
 			return std::min(max, std::max(min, value));
 		else if constexpr (std::is_same_v<T, nlohmann::json>)
 		{
-			if (value.is_number_integer())
-				return nlohmann::json{
-					clamp(value.template get<int>(), min.template get<int>(), max.template get<int>())
+			// Parentheses construct a JSON scalar; braces would wrap it in an array.
+			const auto clamp_integer = [&]<typename Number>(const Number number)
+			{
+				const auto bound = [](const T& limit) -> Number
+				{
+					using Limits = std::numeric_limits<Number>;
+					const auto saturate = [](const auto input) -> Number
+					{
+						if constexpr (std::is_integral_v<decltype(input)>)
+						{
+							if (std::cmp_less(input, Limits::lowest()))
+								return Limits::lowest();
+							if (std::cmp_greater(input, Limits::max()))
+								return Limits::max();
+						}
+						else
+						{
+							if (std::isnan(input))
+								throw std::invalid_argument("Cannot clamp with a NaN bound");
+							if (input <= static_cast<long double>(Limits::lowest()))
+								return Limits::lowest();
+							if (input >= static_cast<long double>(Limits::max()))
+								return Limits::max();
+						}
+						// Keep the pre-existing truncation rule for fractional integer bounds.
+						return static_cast<Number>(input);
+					};
+					if (limit.is_number_unsigned())
+						return saturate(limit.template get<nlohmann::json::number_unsigned_t>());
+					if (limit.is_number_integer())
+						return saturate(limit.template get<nlohmann::json::number_integer_t>());
+					return saturate(limit.template get<double>());
 				};
+				return nlohmann::json(clamp(number, bound(min), bound(max)));
+			};
+			if (value.is_number_unsigned())
+				return clamp_integer(value.template get<nlohmann::json::number_unsigned_t>());
+			else if (value.is_number_integer())
+				return clamp_integer(value.template get<nlohmann::json::number_integer_t>());
 			else if (value.is_number_float())
-				return nlohmann::json{
-					clamp(value.template get<double>(), min.template get<double>(), max.template get<double>())
-				};
+				return nlohmann::json(clamp(value.template get<double>(),
+					min.template get<double>(), max.template get<double>()));
 			else
 				return value;
 		}

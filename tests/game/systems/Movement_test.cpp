@@ -147,5 +147,68 @@ namespace
 		EXPECT_DOUBLE_EQ(1.0, Movement::cost(simulation, origin, cardinal));
 		EXPECT_DOUBLE_EQ(std::sqrt(2.0), Movement::cost(simulation, origin, diagonal));
 	}
-}
 
+	TEST_F(MovementTest, NoSingleStepCanSkipAnIntermediateCell)
+	{
+		for (int dy = -3; dy <= 3; ++dy)
+		for (int dx = -3; dx <= 3; ++dx)
+		{
+			if (dy == 0 && dx == 0)
+				continue;
+			const auto target = center + Vec2<int>{dy, dx};
+			EXPECT_EQ(Movement::has_path(registry, grid, center, target),
+				std::abs(dy) <= 1 && std::abs(dx) <= 1) << target;
+		}
+	}
+
+	TEST_F(MovementTest, OneBlockingEntityAmongSeveralOccupantsStopsMovement)
+	{
+		using namespace Game::Component::Value;
+		const auto target = center + Vec2<int>{-1, 0};
+		const auto object = registry.create();
+		registry.emplace<Position>(object, target);
+		registry.emplace<CollisionVision>(object, true);
+		EXPECT_TRUE(Movement::has_path(registry, grid, center, target));
+		registry.emplace<CollisionMovement>(object, false);
+
+		const auto blocker = registry.create();
+		registry.emplace<Position>(blocker, target);
+		registry.emplace<CollisionMovement>(blocker, true);
+		EXPECT_FALSE(Movement::has_path(registry, grid, center, target));
+
+		registry.destroy(blocker);
+		EXPECT_TRUE(Movement::has_path(registry, grid, center, target));
+	}
+
+	TEST_F(MovementTest, EntityOnEitherSideOfADiagonalBlocksTheStep)
+	{
+		using namespace Game::Component::Value;
+		const auto blocker = registry.create();
+		registry.emplace<CollisionMovement>(blocker, true);
+		for (const auto& direction : diagonal_directions)
+		{
+			const auto target = center + direction;
+			for (const GlobalPosition corner : {GlobalPosition{target.y, center.x},
+				GlobalPosition{center.y, target.x}})
+			{
+				registry.emplace_or_replace<Position>(blocker, corner);
+				EXPECT_FALSE(Movement::has_path(registry, grid, center, target)) << corner;
+			}
+		}
+	}
+
+	TEST_F(MovementTest, DiagonalAcrossFourChunksRequiresBothSideChunks)
+	{
+		const GlobalPosition origin{0, 0};
+		const GlobalPosition target{-1, -1};
+		const Game::World::Chunk floor{Game::Enum::Material::Stone, Game::Enum::Form::Floor};
+		EXPECT_FALSE(Movement::has_path(registry, grid, origin, target));
+		ASSERT_TRUE(grid.add({-1, -1}, floor));
+		EXPECT_FALSE(Movement::has_path(registry, grid, origin, target));
+		ASSERT_TRUE(grid.add({0, -1}, floor));
+		EXPECT_FALSE(Movement::has_path(registry, grid, origin, target));
+		ASSERT_TRUE(grid.add({-1, 0}, floor));
+		EXPECT_TRUE(Movement::has_path(registry, grid, origin, target));
+		EXPECT_TRUE(Movement::has_path(registry, grid, target, origin));
+	}
+}

@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstdlib>
+#include <vector>
 #include <sstream>
 #include <stdexcept>
 
@@ -123,4 +126,47 @@ TEST(DiceFormatting, SupportsStreamOutput)
 	output << Game::Dice("2d6-3");
 
 	EXPECT_EQ(output.str(), "2d6-3");
+}
+
+TEST(DiceRoll, AdvantageSelectsTheBestOrWorstWholePoolAndConsumesTheCorrectRolls)
+{
+	const Game::Dice dice{"3d8-4"};
+	for (const int advantage : {-3, -1, 0, 1, 3})
+	for (unsigned seed = 1; seed <= 16; ++seed)
+	{
+		SCOPED_TRACE(seed);
+		SCOPED_TRACE(advantage);
+		Random::seed(seed);
+		std::vector<int> pools;
+		for (int i = 0; i <= std::abs(advantage); ++i)
+			pools.push_back(dice.roll());
+		const auto next = dice.roll();
+		const auto [lowest, highest] = std::minmax_element(pools.begin(), pools.end());
+
+		Random::seed(seed);
+		EXPECT_EQ(dice.roll(advantage), advantage < 0 ? *lowest : *highest);
+		EXPECT_EQ(dice.roll(), next);
+	}
+}
+
+TEST(DiceRoll, ConstantsDoNotConsumeRandomNumbers)
+{
+	Random::seed(889);
+	const int expected = Game::Dice("d20").roll();
+	Random::seed(889);
+	EXPECT_EQ(Game::Dice("-2").roll(5), -2);
+	EXPECT_EQ(Game::Dice("d20").roll(), expected);
+}
+
+TEST(DiceParsing, BoundaryValuesRoundTripAndOutOfRangeModifiersAreRejected)
+{
+	for (const auto* expression : {"2147483647", "-2147483648", "d20-2147483648",
+		"1d1+2147483647", "2147483647d1", "1d2147483647"})
+	{
+		const Game::Dice dice{expression};
+		EXPECT_EQ(Game::Dice(dice.to_string()), dice);
+	}
+	for (const auto* expression : {"2147483648", "-2147483649", "2d6+2147483648",
+		"2d6-2147483649", "1d2147483648", "1d6--1", "1d6++1"})
+		EXPECT_THROW((void)Game::Dice{expression}, std::invalid_argument) << expression;
 }

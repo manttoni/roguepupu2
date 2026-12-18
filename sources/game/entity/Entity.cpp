@@ -23,6 +23,14 @@ namespace Game::Entity
 		return true;
 	}
 
+	static bool known_tag(const std::string_view tag)
+	{
+#define X(name) if (tag == #name) return true;
+#include "game/component/Tag.def"
+#undef X
+		return false;
+	}
+
 	bool valid_definition(const Json& definition)
 	{
 		if (!definition.is_object())
@@ -46,6 +54,16 @@ namespace Game::Entity
 		{
 			Log::error() << "tags must be strings";
 			return false;
+		}
+
+		for (const auto& tag : tags)
+		{
+			const auto& name = tag.get_ref<const std::string&>();
+			if (!known_tag(name))
+			{
+				Log::error() << "Unknown tag: " << name;
+				return false;
+			}
 		}
 
 		std::string missing_dependencies;
@@ -148,18 +166,29 @@ namespace Game::Entity
 		const Definition& definition)
 	{
 		const auto entity = registry.create();
-		for (const auto& [component_str, data] : definition.data.items())
+		try
 		{
-			if (component_str == "Tags")
-				emplace_tags(
-					registry,
-					entity,
-					data.get<std::vector<std::string>>());
-			else
-				emplace_component(registry, entity, component_str, data);
-		}
+			for (const auto& [component_str, data] : definition.data.items())
+			{
+				if (component_str == "Tags")
+				{
+					if (!emplace_tags(registry, entity, data.get<std::vector<std::string>>()))
+					{
+						registry.destroy(entity);
+						return entt::null;
+					}
+				}
+				else
+					emplace_component(registry, entity, component_str, data);
+			}
 
-		emplace_runtime_components(registry, entity);
+			emplace_runtime_components(registry, entity);
+		}
+		catch (...)
+		{
+			registry.destroy(entity);
+			throw;
+		}
 
 		return entity;
 	}
@@ -186,27 +215,7 @@ namespace Game::Entity
 		const Definition& definition,
 		const std::string& component_name)
 	{
-		const auto tags =
-			definition.data["Tags"].get<std::vector<std::string>>();
-
-		for (const auto& tag : tags)
-		{
-			const auto required_tags =
-				Component::Dependency::get_required_tag_ids(tag);
-			if (std::find(
-					required_tags.begin(),
-					required_tags.end(),
-					component_name) != required_tags.end())
-				return true;
-			const auto required_non_tags =
-				Component::Dependency::get_required_non_tag_ids(tag);
-			if (std::find(
-					required_non_tags.begin(),
-					required_non_tags.end(),
-					component_name) != required_tags.end())
-				return true;
-		}
-		return false;
+		return Component::Dependency::is_directly_required(definition, component_name);
 	}
 
 	std::vector<Definition::ID> get_ids()
