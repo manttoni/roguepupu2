@@ -1,4 +1,5 @@
 #include <iterator>
+#include <unordered_set>
 
 #include "game/entity/Entity.hpp"
 #include "game/system/Loot.hpp"
@@ -22,14 +23,19 @@ namespace Game::System::Loot
 			registry.get<Component::Resource::CountBudget>(loot_table);
 		const auto& item_ids =
 			registry.get<Component::List::EntityIDs>(loot_table);
+		const bool allow_duplicates =
+			registry.get<Component::Value::AllowDuplicates>(loot_table).value;
 
 		std::vector<Entry> entries;
 		entries.reserve(item_ids.values.size());
 
 		const auto* position =
 			registry.try_get<Component::Value::Position>(recipient);
+		std::unordered_set<Entity::Definition::ID> seen_ids;
 		for (const auto& id : item_ids.values)
 		{
+			if (!allow_duplicates && !seen_ids.insert(id).second)
+				continue;
 			entries.push_back({
 				id,
 				Random::at(
@@ -44,9 +50,6 @@ namespace Game::System::Loot
 			});
 
 		Event::List events;
-
-		const bool allow_duplicates =
-			registry.get<Component::Value::AllowDuplicates>(loot_table).value;
 
 		for (const auto& entry : entries)
 		{

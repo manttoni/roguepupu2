@@ -114,23 +114,23 @@ namespace
 		EXPECT_TRUE(inventory().empty());
 	}
 
-	TEST_F(ItemLifecycleTest, DISABLED_TakingAnAlreadyOwnedItemMustNotUnequipIt)
+	TEST_F(ItemLifecycleTest, TakingAnAlreadyOwnedItemMustNotUnequipIt)
 	{
 		const auto item = make_carried_item();
 		ASSERT_EQ(simulation->simulate(Event::Equip{actor, item}).outcome, Event::Outcome::Accepted);
-		simulation->simulate(Event::Take{actor, item});
+		expect_rejected(simulation->simulate(Event::Take{actor, item}));
 		expect_owner(item, actor, true);
 	}
 
-	TEST_F(ItemLifecycleTest, DISABLED_ReceivingAGroundItemCannotLeaveItBothCarriedAndOnTheMap)
+	TEST_F(ItemLifecycleTest, ReceivingAGroundItemRequiresPickup)
 	{
 		const auto item = make_ground_item(center);
-		simulation->simulate(Event::ReceiveItem{actor, item});
-		const bool carried = registry().get<Inventory>(actor).contains(item);
-		expect_owner(item, carried ? actor : entt::null, false);
+		expect_rejected(simulation->simulate(Event::ReceiveItem{actor, item}));
+		expect_on_ground(item, center);
+		expect_owner(item, entt::null, false);
 	}
 
-	TEST_F(ItemLifecycleTest, DISABLED_ActorCannotPickItselfUp)
+	TEST_F(ItemLifecycleTest, ActorCannotPickItselfUp)
 	{
 		const auto node = simulation->simulate(Event::PickUp{actor, actor});
 		expect_rejected(node);

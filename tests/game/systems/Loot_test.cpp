@@ -208,7 +208,7 @@ namespace
 		EXPECT_TRUE(Game::System::Loot::generate(registry, database, entt::null, &spawn_loot).empty());
 	}
 
-	TEST_F(LootTest, DISABLED_ARepeatedDefinitionIdCannotBypassTheNoDuplicatesRule)
+	TEST_F(LootTest, ARepeatedDefinitionIdCannotBypassTheNoDuplicatesRule)
 	{
 		add_item("test_item", 1, 1.0);
 		add_table({"test_item", "test_item"}, 2, 2, 2.0, false);
