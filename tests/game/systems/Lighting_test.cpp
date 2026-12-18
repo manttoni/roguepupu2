@@ -2,11 +2,13 @@
 #include <vector>
 
 #include "fixtures/SimulationTest.hpp"
+#include "game/Light.hpp"
 #include "game/system/Lighting.hpp"
 
 namespace
 {
 	namespace Lighting = Game::System::Lighting;
+	namespace Light = Game::Light;
 	namespace Component = Game::Component;
 	namespace Event = Game::Event;
 	using Lighting::Operation;
@@ -33,15 +35,30 @@ namespace
 					std::vector<std::string>{"light_mushroom_blue"});
 			}
 
-			void expect_count(Position position, Color color, std::size_t count) const
+			void expect_count(Position position, Color color, std::size_t count,
+				Light::FaceMask faces = Light::All) const
 			{
 				SCOPED_TRACE(position.to_string());
 				const auto& map = simulation->get_lightmap();
+				const auto key = Light::make_key(color.id(), faces);
 				ASSERT_TRUE(map.contains(position));
-				ASSERT_TRUE(map.at(position).contains(color.id()));
-				EXPECT_EQ(map.at(position).at(color.id()), count);
+				ASSERT_TRUE(map.at(position).contains(key));
+				EXPECT_EQ(map.at(position).at(key), count);
 			}
 	};
+
+	TEST(LightKeyTest, KeepsColorAndFacesInSeparateBytes)
+	{
+		static_assert(sizeof(Light::Key) == 2);
+		static_assert(sizeof(Light::FaceMask) == 1);
+		for (short id = 16; id <= 231; ++id)
+		for (Light::FaceMask mask = 1; mask <= Light::All; ++mask)
+		{
+			const auto key = Light::make_key(id, mask);
+			EXPECT_EQ(Light::color_id(key), id);
+			EXPECT_EQ(Light::faces(key), mask);
+		}
+	}
 
 	TEST_F(LightingTest, LightsExactlyTheCellsInsideAnUnobstructedDisk)
 	{
@@ -95,13 +112,52 @@ namespace
 
 		Lighting::update_light(*simulation, light(3.0, blue), center, Operation::Add);
 
-		expect_count(wall, blue, 1);
-		expect_count(tree, blue, 1);
+		expect_count(wall, blue, 1, Light::West);
+		expect_count(tree, blue, 1, Light::North);
 		const auto& map = simulation->get_lightmap();
 		EXPECT_FALSE(map.contains(center + Vec2<int>{0, 2}));
 		EXPECT_FALSE(map.contains(center + Vec2<int>{2, 0}));
 		EXPECT_FALSE(map.contains(center + Vec2<int>{1, 1}));
 		expect_count(center - Vec2<int>{0, 2}, blue, 1);
+	}
+
+	TEST_F(LightingTest, CountsAndRemovesIdenticalColorsPerWallFace)
+	{
+		const auto wall = center + Vec2<int>{0, 1};
+		simulation->get_grid().find_cell(wall)->form = Game::Enum::Form::Wall;
+		const auto west = light(2.0, blue);
+		const auto farther_west = light(2.0, blue);
+		const auto east = light(2.0, blue);
+		const auto left = center - Vec2<int>{0, 1};
+		const auto right = wall + Vec2<int>{0, 1};
+		const auto& map = simulation->get_lightmap();
+
+		Lighting::update_light(*simulation, west, center, Operation::Add);
+		Lighting::update_light(*simulation, farther_west, left, Operation::Add);
+		Lighting::update_light(*simulation, east, right, Operation::Add);
+		expect_count(wall, blue, 2, Light::West);
+		expect_count(wall, blue, 1, Light::East);
+
+		Lighting::update_light(*simulation, west, center, Operation::Remove);
+		expect_count(wall, blue, 1, Light::West);
+		Lighting::update_light(*simulation, farther_west, left, Operation::Remove);
+		ASSERT_EQ(map.at(wall).size(), 1u);
+		expect_count(wall, blue, 1, Light::East);
+		Lighting::update_light(*simulation, east, right, Operation::Remove);
+		EXPECT_TRUE(map.empty());
+	}
+
+	TEST_F(LightingTest, OnlyAnExactCornerLightsTwoFaces)
+	{
+		const auto wall = center + Vec2<int>{1, 1};
+		simulation->get_grid().find_cell(wall)->form = Game::Enum::Form::Wall;
+		Lighting::update_light(*simulation, light(3.0, blue), center, Operation::Add);
+		expect_count(wall, blue, 1, Light::North | Light::West);
+		EXPECT_EQ(simulation->get_lightmap().at(wall).size(), 1u);
+
+		const auto oblique = wall + Vec2<int>{2, -1};
+		Lighting::update_light(*simulation, light(3.0, red), oblique, Operation::Add);
+		expect_count(wall, red, 1, Light::South);
 	}
 
 	TEST_F(LightingTest, LightStopsAtUnloadedTerrainAndCrossesALoadedSeam)
@@ -138,7 +194,7 @@ namespace
 		Lighting::reset(*simulation);
 		const auto expected = simulation->get_lightmap();
 		expect_count(center, blue, 1);
-		simulation->get_lightmap()[center][red.id()] = 42;
+		simulation->get_lightmap()[center][Light::make_key(red.id())] = 42;
 		Lighting::reset(*simulation);
 		EXPECT_EQ(simulation->get_lightmap(), expected);
 		EXPECT_EQ(registry().view<Component::Tag::Light>().size(), light_count);
@@ -146,6 +202,8 @@ namespace
 
 	TEST_F(LightingTest, MovingALightSourceMatchesAFullRebuildAfterEveryStep)
 	{
+		const auto wall = center + Vec2<int>{1, 2};
+		simulation->get_grid().find_cell(wall)->form = Game::Enum::Form::Wall;
 		attach_light(actor);
 		Lighting::reset(*simulation);
 		const auto original = simulation->get_lightmap();
@@ -198,6 +256,7 @@ namespace
 
 		ASSERT_EQ(simulation->simulate(Event::Spawn{tree, between, 0.0}).outcome,
 			Event::Outcome::Accepted);
+		expect_count(between, blue, 1, Light::West);
 		EXPECT_FALSE(simulation->get_lightmap().contains(behind));
 		Lighting::reset(*simulation);
 		EXPECT_FALSE(simulation->get_lightmap().contains(behind));

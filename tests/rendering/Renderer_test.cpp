@@ -7,6 +7,8 @@
 
 #include "fixtures/TerminalTest.hpp"
 #include "application/PlayerController.hpp"
+#include "game/Light.hpp"
+#include "game/system/Lighting.hpp"
 #include "game/system/Vision.hpp"
 #include "application/Layout.hpp"
 #include "application/Messages.hpp"
@@ -181,6 +183,7 @@ namespace
 	}
 
 	namespace Component = Game::Component;
+	namespace Light = Game::Light;
 	using Position = Game::World::GlobalPosition;
 	using Location = Component::Value::Position;
 
@@ -306,7 +309,7 @@ namespace
 		refresh_vision();
 		simulation.get_grid().find_cell(target)->form = Game::Enum::Form::Wall;
 		const Color light{1, 0, 0};
-		simulation.get_lightmap()[target][light.id()] = 1;
+		simulation.get_lightmap()[target][Light::make_key(light.id(), Light::West)] = 1;
 		renderer->redraw(&simulation);
 
 		EXPECT_EQ(at(0, 2) & A_CHARTEXT, '_');
@@ -347,13 +350,64 @@ namespace
 		EXPECT_EQ(simulation.get_scheduler().get_round(), 0u);
 	}
 
+	TEST_F(GameViewTest, AnIndoorLightOnlyTintsTheInsideOfTheShedWall)
+	{
+		using Ncurses::Color;
+		for (int y = -2; y <= 2; ++y)
+		for (int x = 1; x <= 5; ++x)
+		{
+			if (y == -2 || y == 2 || x == 1 || x == 5)
+				simulation.get_grid().find_cell(origin + Vec2<int>{y, x})->form =
+					Game::Enum::Form::Wall;
+		}
+		place("mushroom_glowing", origin + Vec2<int>{0, 3});
+		Game::System::Lighting::reset(simulation);
+		const auto map = simulation.get_lightmap();
+
+		refresh_vision();
+		renderer->redraw(&simulation);
+		short fg = -1;
+		short bg = -1;
+		EXPECT_EQ(at(0, 1) & A_CHARTEXT, '#');
+		ASSERT_EQ(pair_content(PAIR_NUMBER(at(0, 1)), &fg, &bg), OK);
+		EXPECT_EQ(bg, Color(0, 0, 0).id());
+		EXPECT_EQ(fg, Color(4, 4, 4).id());
+
+		// View the very same wall from inside without rebuilding the lightmap.
+		registry.get<Location>(player).value = origin + Vec2<int>{0, 2};
+		refresh_vision();
+		renderer->redraw(&simulation);
+		EXPECT_EQ(at(0, -1) & A_CHARTEXT, '#');
+		ASSERT_EQ(pair_content(PAIR_NUMBER(at(0, -1)), &fg, &bg), OK);
+		EXPECT_EQ(bg, Color(0, 0, 1).id());
+		EXPECT_EQ(fg, Color(4, 4, 5).id());
+		EXPECT_EQ(simulation.get_lightmap(), map);
+	}
+
+	TEST_F(GameViewTest, TreeFiltersHiddenFacesBeforeMixingVisibleColors)
+	{
+		using Ncurses::Color;
+		const auto tree = origin + Vec2<int>{1, 1};
+		place("plant_tree", tree);
+		auto& lights = simulation.get_lightmap()[tree];
+		lights[Light::make_key(Color{1, 0, 0}.id(), Light::West)] = 1;
+		lights[Light::make_key(Color{0, 2, 0}.id(), Light::North)] = 1;
+		lights[Light::make_key(Color{0, 0, 3}.id(), Light::East)] = 1;
+		refresh_vision();
+		renderer->redraw(&simulation);
+		short fg = -1;
+		short bg = -1;
+		ASSERT_EQ(pair_content(PAIR_NUMBER(at(1, 1)), &fg, &bg), OK);
+		EXPECT_EQ(bg, Color(1, 2, 0).id());
+	}
+
 	TEST_F(GameViewTest, OverlappingLightsCombinePerChannelAndOnlyBrightenTheLitCell)
 	{
 		using Ncurses::Color;
 		const auto target = origin + Vec2<int>{0, 1};
 		auto& lights = simulation.get_lightmap()[target];
-		lights[Color{4, 1, 0}.id()] = 2;
-		lights[Color{1, 2, 1}.id()] = 1;
+		lights[Light::make_key(Color{4, 1, 0}.id())] = 2;
+		lights[Light::make_key(Color{1, 2, 1}.id())] = 1;
 		renderer->redraw(&simulation);
 
 		short foreground = -1;

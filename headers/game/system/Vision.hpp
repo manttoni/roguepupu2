@@ -6,6 +6,11 @@
 
 namespace Game::System::Vision
 {
+	bool blocks_sight(
+		const entt::registry& registry,
+		const World::Grid& grid,
+		World::GlobalPosition position);
+
 	bool los(
 		const entt::registry& registry,
 		const World::Grid& grid,

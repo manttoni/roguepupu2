@@ -8,6 +8,21 @@
 
 namespace Game::System::Vision
 {
+	bool blocks_sight(
+		const entt::registry& registry,
+		const World::Grid& grid,
+		World::GlobalPosition position)
+	{
+		const auto* cell = grid.find_cell(position);
+		if (!cell || cell->form == Enum::Form::Wall)
+			return true;
+
+		return !Query::find_all(
+			registry,
+			Component::Value::Position{position},
+			Component::Value::CollisionVision{true}).empty();
+	}
+
 	bool los(
 		const entt::registry& registry,
 		const World::Grid& grid,
@@ -17,20 +32,6 @@ namespace Game::System::Vision
 		// Both endpoints must exist, but may be opaque.
 		if (!grid.find_cell(a) || !grid.find_cell(b))
 			return false;
-
-		const auto blocked = [&](World::GlobalPosition position)
-		{
-			const auto* const cell = grid.find_cell(position);
-
-			if (cell == nullptr || cell->form == Enum::Form::Wall)
-				return true;
-
-			return !Query::find_all(
-				registry,
-				Component::Value::Position{position},
-				Component::Value::CollisionVision{true}
-				).empty();
-		};
 
 		const int step_x = (b.x > a.x) - (b.x < a.x);
 		const int step_y = (b.y > a.y) - (b.y < a.y);
@@ -47,8 +48,8 @@ namespace Game::System::Vision
 			if (decision == 0)
 			{
 				// Crossing a corner: check both neighboring cells.
-				if (blocked({position.y, position.x + step_x})
-					|| blocked({position.y + step_y, position.x}))
+				if (blocks_sight(registry, grid, {position.y, position.x + step_x})
+					|| blocks_sight(registry, grid, {position.y + step_y, position.x}))
 					return false;
 
 				position.x += step_x;
@@ -67,7 +68,7 @@ namespace Game::System::Vision
 			}
 
 			// Neither endpoint is checked for opacity.
-			if (position != b && blocked(position))
+			if (position != b && blocks_sight(registry, grid, position))
 				return false;
 		}
 
