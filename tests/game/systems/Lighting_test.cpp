@@ -184,7 +184,7 @@ namespace
 		EXPECT_FALSE(simulation->get_lightmap().contains(start));
 	}
 
-	TEST_F(LightingTest, DISABLED_SpawningAnOpaqueTreeCastsAShadowImmediately)
+	TEST_F(LightingTest, SpawningAnOpaqueTreeCastsAShadowImmediately)
 	{
 		const auto source = create_entity("mushroom_glowing");
 		const auto tree = create_entity("plant_tree");
@@ -194,11 +194,16 @@ namespace
 		ASSERT_EQ(simulation->simulate(Event::Spawn{source, center + Vec2<int>{0, 1}, 0.0}).outcome,
 			Event::Outcome::Accepted);
 		ASSERT_TRUE(simulation->get_lightmap().contains(behind));
+		const auto before_tree = simulation->get_lightmap();
 
 		ASSERT_EQ(simulation->simulate(Event::Spawn{tree, between, 0.0}).outcome,
 			Event::Outcome::Accepted);
 		EXPECT_FALSE(simulation->get_lightmap().contains(behind));
 		Lighting::reset(*simulation);
 		EXPECT_FALSE(simulation->get_lightmap().contains(behind));
+
+		ASSERT_EQ(simulation->simulate(Event::LeavePosition{tree, between}).outcome,
+			Event::Outcome::Accepted);
+		EXPECT_EQ(simulation->get_lightmap(), before_tree);
 	}
 }

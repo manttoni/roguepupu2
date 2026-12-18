@@ -277,7 +277,7 @@ namespace
 		EXPECT_EQ(at(0, 1) & A_CHARTEXT, first);
 	}
 
-	TEST_F(GameViewTest, DISABLED_UnseenNewItemDoesNotLeakIntoRememberedTerrain)
+	TEST_F(GameViewTest, UnseenNewItemDoesNotLeakIntoRememberedTerrain)
 	{
 		const auto target = origin + Vec2<int>{0, 2};
 		renderer->redraw(&simulation);
@@ -289,6 +289,40 @@ namespace
 		renderer->redraw(&simulation);
 		EXPECT_NE(at(0, 2) & A_DIM, 0u);
 		EXPECT_EQ(at(0, 2) & A_CHARTEXT, '_');
+
+		registry.get<Component::Value::VisionRange>(player).value = 3.0;
+		refresh_vision();
+		renderer->redraw(&simulation);
+		EXPECT_EQ(at(0, 2) & A_DIM, 0u);
+		EXPECT_EQ(at(0, 2) & A_CHARTEXT, '.');
+	}
+
+	TEST_F(GameViewTest, RemembersTerrainWithoutShowingUnseenChangesOrLighting)
+	{
+		using Ncurses::Color;
+		const auto target = origin + Vec2<int>{0, 2};
+		// SetUp observes the floor. No redraw is needed for memory to work.
+		registry.get<Component::Value::VisionRange>(player).value = 1.0;
+		refresh_vision();
+		simulation.get_grid().find_cell(target)->form = Game::Enum::Form::Wall;
+		const Color light{1, 0, 0};
+		simulation.get_lightmap()[target][light.id()] = 1;
+		renderer->redraw(&simulation);
+
+		EXPECT_EQ(at(0, 2) & A_CHARTEXT, '_');
+		EXPECT_NE(at(0, 2) & A_DIM, 0u);
+		short foreground = -1;
+		short background = -1;
+		ASSERT_EQ(pair_content(PAIR_NUMBER(at(0, 2)), &foreground, &background), OK);
+		EXPECT_EQ(background, Color(0, 0, 0).id());
+
+		registry.get<Component::Value::VisionRange>(player).value = 3.0;
+		refresh_vision();
+		renderer->redraw(&simulation);
+		EXPECT_EQ(at(0, 2) & A_CHARTEXT, '#');
+		EXPECT_EQ(at(0, 2) & A_DIM, 0u);
+		ASSERT_EQ(pair_content(PAIR_NUMBER(at(0, 2)), &foreground, &background), OK);
+		EXPECT_EQ(background, light.id());
 	}
 
 	TEST_F(GameViewTest, ControllerConvertsAllDirectionsAndSpaceWithoutMutatingTheSimulation)

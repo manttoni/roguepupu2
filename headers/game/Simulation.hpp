@@ -45,6 +45,8 @@ namespace Game
 				Game::World::GlobalPosition,
 				PositionLights>;
 			Lightmap lightmap;
+			bool simulating_event = false;
+			bool lightmap_dirty = false;
 
 		public:
 			Simulation(
@@ -90,5 +92,7 @@ namespace Game
 
 			Lightmap& get_lightmap() { return lightmap; }
 			const Lightmap& get_lightmap() const { return lightmap; }
+			void invalidate_lightmap() { lightmap_dirty = true; }
+			bool needs_lightmap_rebuild() const { return lightmap_dirty; }
 	};
 }

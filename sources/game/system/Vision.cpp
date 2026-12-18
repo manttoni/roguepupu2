@@ -106,6 +106,8 @@ namespace Game::System::Vision
 				continue;
 
 			visible_positions.push_back(np);
+			// A successful line-of-sight check guarantees the cell is loaded.
+			vision_cache.remembered_cells.insert_or_assign(np, *grid.find_cell(np));
 
 			const auto entities = Query::find_all(
 				registry,

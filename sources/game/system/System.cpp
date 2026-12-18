@@ -294,7 +294,12 @@ namespace Game::System
 	{
 		auto& registry = simulation.get_registry();
 
-		Lighting::update(simulation, event.entity, Lighting::Operation::Remove);
+		const auto* opaque =
+			registry.try_get<Value::CollisionVision>(event.entity);
+		if (opaque && opaque->value && registry.all_of<Value::Position>(event.entity))
+			simulation.invalidate_lightmap();
+		else if (!simulation.needs_lightmap_rebuild())
+			Lighting::update(simulation, event.entity, Lighting::Operation::Remove);
 		registry.remove<Value::Position>(event.entity);
 
 		return Event::Node::accepted();
@@ -359,7 +364,7 @@ namespace Game::System
 			}
 		}
 		if (chunks_loaded > 0)
-			System::Lighting::reset(simulation);
+			simulation.invalidate_lightmap();
 
 		return Event::Node::accepted(events);
 	}
@@ -375,7 +380,12 @@ namespace Game::System
 				" has position " << event.position;
 
 		registry.emplace<Value::Position>(event.entity, event.position);
-		Lighting::update(simulation, event.entity, Lighting::Operation::Add);
+		const auto* opaque =
+			registry.try_get<Value::CollisionVision>(event.entity);
+		if (opaque && opaque->value)
+			simulation.invalidate_lightmap();
+		else if (!simulation.needs_lightmap_rebuild())
+			Lighting::update(simulation, event.entity, Lighting::Operation::Add);
 
 		if (event.entity != simulation.get_player())
 			return Event::Node::accepted();
