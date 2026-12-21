@@ -384,6 +384,58 @@ namespace
 		EXPECT_EQ(simulation.get_lightmap(), map);
 	}
 
+	TEST_F(GameViewTest, AnObliqueViewOutsideTheShedDoesNotRevealTheIndoorLight)
+	{
+		using Ncurses::Color;
+		const auto wall = origin + Vec2<int>{0, 3};
+		for (int dy = -2; dy <= 2; ++dy)
+			simulation.get_grid().find_cell(wall + Vec2<int>{dy, 0})->form =
+				Game::Enum::Form::Wall;
+		// Both observer and light are south of the tile, but its south
+		// face is inside the wall. Their exposed faces are opposite.
+		place("mushroom_glowing", wall + Vec2<int>{1, 2});
+		registry.get<Location>(player).value = origin + Vec2<int>{1, 0};
+		registry.get<Component::Value::VisionRange>(player).value = 5.0;
+		Game::System::Lighting::reset(simulation);
+		refresh_vision();
+		renderer->redraw(&simulation);
+
+		const auto tile = at(-1, 3);
+		EXPECT_EQ(tile & A_CHARTEXT, '#');
+		EXPECT_EQ(tile & A_DIM, 0u);
+		short fg = -1;
+		short bg = -1;
+		ASSERT_EQ(pair_content(PAIR_NUMBER(tile), &fg, &bg), OK);
+		EXPECT_EQ(bg, Color(0, 0, 0).id());
+	}
+
+	TEST_F(GameViewTest, WallStaysLitWhenTheObserverMovesSidewaysOnTheSameSide)
+	{
+		using Ncurses::Color;
+		const auto wall = origin + Vec2<int>{-2, 2};
+		simulation.get_grid().find_cell(wall)->form = Game::Enum::Form::Wall;
+		place("mushroom_glowing", wall + Vec2<int>{3, -2});
+		Game::System::Lighting::reset(simulation);
+		registry.get<Component::Value::VisionRange>(player).value = 5.0;
+		const auto map = simulation.get_lightmap();
+
+		for (const int dx : {0, -1})
+		{
+			SCOPED_TRACE(dx);
+			registry.get<Location>(player).value = origin + Vec2<int>{0, dx};
+			refresh_vision();
+			renderer->redraw(&simulation);
+			const auto tile = at(-2, 2 - dx);
+			EXPECT_EQ(tile & A_CHARTEXT, '#');
+			EXPECT_EQ(tile & A_DIM, 0u);
+			short fg = -1;
+			short bg = -1;
+			ASSERT_EQ(pair_content(PAIR_NUMBER(tile), &fg, &bg), OK);
+			EXPECT_EQ(bg, Color(0, 0, 1).id());
+		}
+		EXPECT_EQ(simulation.get_lightmap(), map);
+	}
+
 	TEST_F(GameViewTest, TreeFiltersHiddenFacesBeforeMixingVisibleColors)
 	{
 		using Ncurses::Color;

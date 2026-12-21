@@ -36,9 +36,13 @@ namespace Game::System::Lighting
 			if (!Vision::los(registry, grid, position, np))
 				continue;
 
-			const auto key = Vision::blocks_sight(registry, grid, np)
-				? Light::make_key(color_id, Light::faces_toward(np, position))
-				: Light::make_key(color_id);
+			const auto faces = Vision::blocks_sight(registry, grid, np)
+				? Vision::reachable_faces(registry, grid, np, position)
+				: static_cast<Light::FaceMask>(Light::All);
+			if (faces == 0)
+				continue;
+
+			const auto key = Light::make_key(color_id, faces);
 
 			if (operation == Operation::Add)
 			{

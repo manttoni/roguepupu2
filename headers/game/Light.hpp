@@ -1,9 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#include <cstdlib>
 
-#include "game/world/Position.hpp"
 #include "ncurses/Color.hpp"
 
 namespace Game::Light
@@ -35,22 +33,5 @@ namespace Game::Light
 	constexpr FaceMask faces(Key key)
 	{
 		return static_cast<FaceMask>(key >> 8);
-	}
-
-	// For a center-to-center ray the longer axis determines the last step
-	// into the cell. An exact corner crosses both edges in one step.
-	inline FaceMask faces_toward(World::GlobalPosition cell, World::GlobalPosition from)
-	{
-		if (cell == from)
-			return All;
-
-		const auto dy = std::abs(static_cast<std::int64_t>(from.y) - cell.y);
-		const auto dx = std::abs(static_cast<std::int64_t>(from.x) - cell.x);
-		FaceMask mask = 0;
-		if (dy >= dx)
-			mask |= from.y < cell.y ? North : South;
-		if (dx >= dy)
-			mask |= from.x < cell.x ? West : East;
-		return mask;
 	}
 }

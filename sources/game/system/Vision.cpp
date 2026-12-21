@@ -75,6 +75,38 @@ namespace Game::System::Vision
 		return true;
 	}
 
+	Light::FaceMask reachable_faces(
+		const entt::registry& registry,
+		const World::Grid& grid,
+		World::GlobalPosition cell,
+		World::GlobalPosition from)
+	{
+		if (from == cell)
+			return Light::All;
+
+		Light::FaceMask faces = 0;
+		const auto consider = [&](Light::Face face, World::GlobalPosition adjacent)
+		{
+			// Trace to the open cell in front of this face. A wall face
+			// against another wall is neither visible nor lit from that side.
+			if (!blocks_sight(registry, grid, adjacent) && los(registry, grid, from, adjacent))
+				faces |= face;
+		};
+
+		// An oblique angle can reach both front-facing sides, regardless
+		// of which axis the ray to the wall's center happens to enter on.
+		if (from.y < cell.y)
+			consider(Light::North, {cell.y - 1, cell.x});
+		if (from.x > cell.x)
+			consider(Light::East, {cell.y, cell.x + 1});
+		if (from.y > cell.y)
+			consider(Light::South, {cell.y + 1, cell.x});
+		if (from.x < cell.x)
+			consider(Light::West, {cell.y, cell.x - 1});
+
+		return faces;
+	}
+
 	void update_vision(
 		entt::registry& registry,
 		const World::Grid& grid,

@@ -3,6 +3,7 @@
 #include "application/Messages.hpp"
 #include "game/Light.hpp"
 #include "game/Query.hpp"
+#include "game/system/Vision.hpp"
 #include "ncurses/Screen.hpp"
 #include "game/component/Runtime.hpp"
 #include "game/entity/Entity.hpp"
@@ -108,11 +109,18 @@ Ncurses::Color Renderer::get_bgcolor(
 	if (it == lightmap.end())
 		return bgcolor;
 
-	const auto visible_faces = Game::Light::faces_toward(position, observer);
+	std::optional<Game::Light::FaceMask> visible_faces;
 	for (const auto& [key, unused] : it->second)
 	{
-		if ((Game::Light::faces(key) & visible_faces) == 0)
-			continue;
+		const auto lit_faces = Game::Light::faces(key);
+		if (lit_faces != Game::Light::All)
+		{
+			if (!visible_faces)
+				visible_faces = Game::System::Vision::reachable_faces(
+					simulation.get_registry(), simulation.get_grid(), position, observer);
+			if ((lit_faces & *visible_faces) == 0)
+				continue;
+		}
 		const Ncurses::Color color{Game::Light::color_id(key)};
 		bgcolor.r = std::max(bgcolor.r, color.r);
 		bgcolor.g = std::max(bgcolor.g, color.g);

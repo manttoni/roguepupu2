@@ -147,7 +147,7 @@ namespace
 		EXPECT_TRUE(map.empty());
 	}
 
-	TEST_F(LightingTest, OnlyAnExactCornerLightsTwoFaces)
+	TEST_F(LightingTest, ObliqueLightReachesBothExposedFaces)
 	{
 		const auto wall = center + Vec2<int>{1, 1};
 		simulation->get_grid().find_cell(wall)->form = Game::Enum::Form::Wall;
@@ -157,7 +157,20 @@ namespace
 
 		const auto oblique = wall + Vec2<int>{2, -1};
 		Lighting::update_light(*simulation, light(3.0, red), oblique, Operation::Add);
-		expect_count(wall, red, 1, Light::South);
+		expect_count(wall, red, 1, Light::South | Light::West);
+	}
+
+	TEST_F(LightingTest, AnAdjacentWallHidesTheSharedFace)
+	{
+		const auto wall = center + Vec2<int>{-2, 1};
+		const auto adjacent = wall + Vec2<int>{0, -1};
+		auto& grid = simulation->get_grid();
+		grid.find_cell(wall)->form = Game::Enum::Form::Wall;
+		grid.find_cell(adjacent)->form = Game::Enum::Form::Wall;
+
+		Lighting::update_light(*simulation, light(3.0, blue), center, Operation::Add);
+		expect_count(wall, blue, 1, Light::South);
+		EXPECT_EQ(simulation->get_lightmap().at(wall).size(), 1u);
 	}
 
 	TEST_F(LightingTest, LightStopsAtUnloadedTerrainAndCrossesALoadedSeam)
