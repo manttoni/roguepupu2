@@ -1,10 +1,12 @@
 #pragma once
 
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "databases/EntityDatabase.hpp"
 #include "external/entt/entt.hpp"
+#include "game/Light.hpp"
 #include "game/Scheduler.hpp"
 #include "game/Settings.hpp"
 #include "game/entity/Entity.hpp"
@@ -12,7 +14,6 @@
 #include "game/event/Event.hpp"
 #include "game/world/Generator.hpp"
 #include "game/world/Grid.hpp"
-#include "ncurses/Color.hpp"
 
 namespace Game
 {
@@ -36,10 +37,7 @@ namespace Game
 
 			void simulate_node(Event::Node& node);
 
-			using PositionLights =
-				std::unordered_map<
-				Ncurses::Color::ID,
-				std::size_t>;
+			using PositionLights = std::unordered_map<Light::Key, std::size_t>;
 			using Lightmap =
 				std::unordered_map<
 				Game::World::GlobalPosition,

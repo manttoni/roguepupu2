@@ -1,7 +1,9 @@
 #include "rendering/Renderer.hpp"
 #include "application/Layout.hpp"
 #include "application/Messages.hpp"
+#include "game/Light.hpp"
 #include "game/Query.hpp"
+#include "game/system/Vision.hpp"
 #include "ncurses/Screen.hpp"
 #include "game/component/Runtime.hpp"
 #include "game/entity/Entity.hpp"
@@ -97,18 +99,29 @@ entt::entity Renderer::get_entity(
 
 Ncurses::Color Renderer::get_bgcolor(
 	const Game::Simulation& simulation,
-	const Game::World::GlobalPosition& position)
+	const Game::World::GlobalPosition& position,
+	const Game::World::GlobalPosition& observer)
 {
 	Ncurses::Color bgcolor{0,0,0};
 
 	const auto& lightmap = simulation.get_lightmap();
-	if (!lightmap.contains(position))
+	const auto it = lightmap.find(position);
+	if (it == lightmap.end())
 		return bgcolor;
-	const auto& position_lights = lightmap.at(position);
 
-	for (const auto& [color_id, unused] : position_lights)
+	std::optional<Game::Light::FaceMask> visible_faces;
+	for (const auto& [key, unused] : it->second)
 	{
-		const Ncurses::Color color{color_id};
+		const auto lit_faces = Game::Light::faces(key);
+		if (lit_faces != Game::Light::All)
+		{
+			if (!visible_faces)
+				visible_faces = Game::System::Vision::reachable_faces(
+					simulation.get_registry(), simulation.get_grid(), position, observer);
+			if ((lit_faces & *visible_faces) == 0)
+				continue;
+		}
+		const Ncurses::Color color{Game::Light::color_id(key)};
 		bgcolor.r = std::max(bgcolor.r, color.r);
 		bgcolor.g = std::max(bgcolor.g, color.g);
 		bgcolor.b = std::max(bgcolor.b, color.b);
@@ -119,7 +132,8 @@ Ncurses::Color Renderer::get_bgcolor(
 
 Ncurses::Pixel Renderer::get_pixel(
 	const Game::Simulation& simulation,
-	const Game::World::GlobalPosition& position)
+	const Game::World::GlobalPosition& position,
+	const Game::World::GlobalPosition& observer)
 {
 	Ncurses::Pixel pixel;
 
@@ -146,7 +160,7 @@ Ncurses::Pixel Renderer::get_pixel(
 		pixel.glyph = get_cell_glyph(*cell);
 	if (pixel.fgcolor == Ncurses::Color{})
 		pixel.fgcolor = get_cell_color(*cell);
-	pixel.bgcolor = get_bgcolor(simulation, position);
+	pixel.bgcolor = get_bgcolor(simulation, position, observer);
 
 	pixel.fgcolor += pixel.bgcolor;
 
@@ -190,7 +204,7 @@ void Renderer::render_game(
 
 			Ncurses::Pixel pixel;
 			if (visible)
-				pixel = get_pixel(simulation, position);
+				pixel = get_pixel(simulation, position, player_position);
 			else
 			{
 				const auto remembered = vision.remembered_cells.find(position);

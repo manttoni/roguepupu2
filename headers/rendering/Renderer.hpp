@@ -39,10 +39,12 @@ class Renderer
 
 		Ncurses::Color get_bgcolor(
 			const Game::Simulation& simulation,
-			const Game::World::GlobalPosition& position);
+			const Game::World::GlobalPosition& position,
+			const Game::World::GlobalPosition& observer);
 		Ncurses::Pixel get_pixel(
 			const Game::Simulation& simulation,
-			const Game::World::GlobalPosition& position);
+			const Game::World::GlobalPosition& position,
+			const Game::World::GlobalPosition& observer);
 		entt::entity get_entity(
 			const Game::Simulation& simulation,
 			const Game::World::GlobalPosition& position);

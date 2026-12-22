@@ -1,4 +1,5 @@
 #include "game/system/Lighting.hpp"
+#include "game/Light.hpp"
 #include "game/Query.hpp"
 #include "game/entity/Entity.hpp"
 #include "game/system/Vision.hpp"
@@ -21,7 +22,7 @@ namespace Game::System::Lighting
 			registry.get<Component::Value::Radius>(light).value;
 		const auto& color =
 			registry.get<Component::Value::Color>(light).value;
-		const auto& color_id = color.id();
+		const auto color_id = color.id();
 
 		const auto nearby_positions =
 			World::nearby(position, radius);
@@ -35,9 +36,17 @@ namespace Game::System::Lighting
 			if (!Vision::los(registry, grid, position, np))
 				continue;
 
+			const auto faces = Vision::blocks_sight(registry, grid, np)
+				? Vision::reachable_faces(registry, grid, np, position)
+				: static_cast<Light::FaceMask>(Light::All);
+			if (faces == 0)
+				continue;
+
+			const auto key = Light::make_key(color_id, faces);
+
 			if (operation == Operation::Add)
 			{
-				++lightmap[np][color_id];
+				++lightmap[np][key];
 				continue;
 			}
 
@@ -45,15 +54,15 @@ namespace Game::System::Lighting
 			if (position_it == lightmap.end())
 				continue;
 
-			auto& colors = position_it->second;
-			const auto color_it = colors.find(color_id);
-			if (color_it == colors.end() || color_it->second == 0)
+			auto& lights = position_it->second;
+			const auto it = lights.find(key);
+			if (it == lights.end() || it->second == 0)
 				continue;
 
-			if (--color_it->second == 0)
-				colors.erase(color_it);
+			if (--it->second == 0)
+				lights.erase(it);
 
-			if (colors.empty())
+			if (lights.empty())
 				lightmap.erase(position_it);
 		}
 	}
